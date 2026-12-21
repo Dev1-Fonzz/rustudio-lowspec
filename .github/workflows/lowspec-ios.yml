@@ -1,0 +1,45 @@
+name: iOS IPA (low-spec)
+
+# Manual trigger only: Actions > "iOS IPA (low-spec)" > Run workflow.
+# Same build as the ios-release job in ci.yml, with the low-spec profile
+# compiled in (RUSTUDIO_LOWSPEC_BUILD=1, see docs/LOWSPEC.md). Unsigned .ipa.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUSTUDIO_LOWSPEC_BUILD: "1"
+
+jobs:
+  ios-lowspec:
+    timeout-minutes: 45
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lowspec
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build iOS .ipa
+        env:
+          IOS_BUILD_NUMBER: ${{ github.run_number }}
+        run: bash tools/ios/bundle.sh
+      - name: Verify iOS bundle
+        run: |
+          IPA=$(ls target/ios/rustudio-*-ios.ipa | head -n 1)
+          test -f "$IPA"
+          unzip -l "$IPA" | grep -q 'Payload/Rustudio.app/Rustudio'
+          unzip -l "$IPA" | grep -q 'Payload/Rustudio.app/api-dump.json'
+          unzip -l "$IPA" | grep -q 'Payload/Rustudio.app/Info.plist'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustudio-ios-ipa-lowspec
+          path: target/ios/rustudio-*-ios.ipa
+          retention-days: 14

@@ -1,0 +1,28 @@
+RUSTUDIO - VERSI LOW-SPEC (Windows 10, laptop Dell 3180, pemacu USB luaran)
+=========================================================================
+
+APA INI
+  Binaan RuStudio dengan profil "low-spec": had FPS lalai 30, kolam thread
+  physics meninggalkan satu thread kosong untuk UI/render. Semua fungsi lain
+  tidak diubah. Butiran penuh: LOWSPEC.md.
+
+PASANG (PORTABLE, TERUS DI USB)
+  1. Ekstrak ZIP ini ke pemacu USB, contoh E:\RuStudio\ (jangan pasang ke C:).
+  2. Buka RuStudio-LowSpec.cmd (dwi-klik). Boleh buat shortcut ke desktop.
+  3. Pilihan, sekali sahaja: jalankan Link-Data-To-This-Drive.cmd supaya
+     fail Studio yang dimuat turun masuk ke USB, bukan eMMC 32 GB dalaman.
+     Sentiasa sambung USB SEBELUM membuka RuStudio.
+
+JIKA RANAP SEMASA DIBUKA
+  Cuba RuStudio-LowSpec-DX12.cmd (guna grafik DirectX 12). Jika masih ranap,
+  kemas kini pemacu grafik AMD melalui Windows Update atau laman Dell, dan
+  hantar fail log dalam %LOCALAPPDATA%\rustudio\logs untuk dianalisis.
+
+TETAPAN BOLEH UBAH
+  File > Studio Settings > rustudio > Performance > "Editor frame limit".
+  Pilihan anda disimpan dan mengatasi nilai lalai low-spec (30 FPS).
+  Tutup profil sepenuhnya: tetapkan RUSTUDIO_LOWSPEC=0.
+
+NASIHAT PRESTASI USB
+  Guna port USB 3.0 (biru) dan kabel SATA-USB yang pendek. Simpan projek (.rbxl)
+  pada USB, tetapi simpan salinan sandaran pada tempat lain.

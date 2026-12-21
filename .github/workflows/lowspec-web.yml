@@ -1,0 +1,53 @@
+name: Web (low-spec)
+
+# Manual trigger only: Actions > "Web (low-spec)" > Run workflow.
+# Same build as the web-release job in ci.yml (wasm32 via trunk), with the
+# low-spec profile compiled in (RUSTUDIO_LOWSPEC_BUILD=1).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUSTUDIO_LOWSPEC_BUILD: "1"
+
+jobs:
+  web-lowspec:
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lowspec
+      - name: Cache wasi-sdk 34.0 (for Luau wasm32 build)
+        id: wasi-sdk
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/wasi-sdk
+          key: wasi-sdk-34.0-x86_64-linux
+      - name: Install wasi-sdk 34.0
+        if: steps.wasi-sdk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+            | tar -xz -C ~/.local
+          mv ~/.local/wasi-sdk-34.0-x86_64-linux ~/.local/wasi-sdk
+      - name: Install brotli and trunk
+        run: |
+          sudo apt-get update && sudo apt-get install -y brotli
+          curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
+      - name: Build Rustudio Web (wasm32)
+        run: WASI_SDK_PATH="$HOME/.local/wasi-sdk" trunk build --release
+      - name: Package rustudio-web.tar.gz
+        run: bash tools/web/package.sh dist dist/rustudio-web-lowspec.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustudio-web-lowspec
+          path: dist/rustudio-web-lowspec.tar.gz
+          retention-days: 14

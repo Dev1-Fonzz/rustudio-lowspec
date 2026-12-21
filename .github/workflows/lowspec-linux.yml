@@ -1,0 +1,44 @@
+name: Linux x64 and ARM64 (low-spec)
+
+# Manual trigger only: Actions > "Linux x64 and ARM64 (low-spec)" > Run workflow.
+# Same build and package as the linux-release jobs in ci.yml (built on 22.04 for
+# older glibc), with the low-spec profile compiled in (RUSTUDIO_LOWSPEC_BUILD=1).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUSTUDIO_LOWSPEC_BUILD: "1"
+
+jobs:
+  linux-lowspec:
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lowspec
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev
+      - run: cargo build --workspace --release --locked
+      - name: Package
+        run: bash tools/linux/package.sh target/release/rustudio dist/rustudio-linux-${{ matrix.arch }}-lowspec.tar.gz
+      - name: Verify Linux installation
+        run: python3 tools/linux/test-package.py dist/rustudio-linux-${{ matrix.arch }}-lowspec.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustudio-linux-${{ matrix.arch }}-lowspec
+          path: dist/*.tar.gz
+          retention-days: 14

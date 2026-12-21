@@ -1,0 +1,38 @@
+name: macOS app (low-spec)
+
+# Manual trigger only: Actions > "macOS app (low-spec)" > Run workflow.
+# Same build as the macos-app job in ci.yml (universal, ad-hoc signed, not
+# notarized), with the low-spec profile compiled in (RUSTUDIO_LOWSPEC_BUILD=1).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUSTUDIO_LOWSPEC_BUILD: "1"
+
+jobs:
+  macos-lowspec:
+    timeout-minutes: 35
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lowspec
+      - run: bash tools/macos/bundle.sh --universal
+      - name: Check the bundle
+        run: |
+          lipo -archs target/macos/rustudio.app/Contents/MacOS/rustudio | grep -q 'x86_64 arm64'
+          codesign --verify --strict target/macos/rustudio.app
+          test -f target/macos/rustudio.app/Contents/Resources/api-dump.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustudio-macos-universal-lowspec
+          path: target/macos/*.zip
+          retention-days: 14

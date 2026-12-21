@@ -1,0 +1,65 @@
+name: Windows x64 (low-spec)
+
+# Manual trigger only: Actions > "Windows x64 (low-spec)" > Run workflow.
+# Same build and package layout as the windows-release job in ci.yml, with the
+# low-spec profile compiled in (RUSTUDIO_LOWSPEC_BUILD=1, see docs/LOWSPEC.md)
+# and the portable launchers for a USB drive added.
+# Target machine: Dell Inspiron 11 3180 (2 cores), Windows 10, external USB SATA drive.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUSTUDIO_LOWSPEC_BUILD: "1"
+
+jobs:
+  windows-lowspec:
+    timeout-minutes: 60
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lowspec
+
+      - name: Build
+        run: cargo build --release --locked --bin rustudio
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $d = "dist/rustudio-windows-x64"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item target/release/rustudio.exe, api-dump.json, LICENSE, README.md $d
+          Copy-Item tools/windows/install.ps1, tools/windows/install.cmd, tools/windows/uninstall.cmd $d
+          Copy-Item tools/windows/RuStudio-LowSpec.cmd, tools/windows/RuStudio-LowSpec-DX12.cmd, tools/windows/Link-Data-To-This-Drive.cmd, tools/windows/BACA-SAYA.txt $d
+          Copy-Item docs/LOWSPEC.md $d
+          if (Test-Path plugins) { Copy-Item -Recurse plugins "$d\plugins" }
+          Compress-Archive -Path $d -DestinationPath dist/rustudio-windows-x64-lowspec.zip
+
+      - name: Verify package contents
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/rustudio-windows-x64-lowspec.zip))
+          try {
+            $names = $zip.Entries | ForEach-Object { $_.FullName -replace '\\','/' }
+          } finally { $zip.Dispose() }
+          foreach ($need in @('rustudio.exe','api-dump.json','RuStudio-LowSpec.cmd','RuStudio-LowSpec-DX12.cmd','Link-Data-To-This-Drive.cmd','BACA-SAYA.txt','install.ps1')) {
+            if (-not ($names | Where-Object { $_ -like "*/$need" })) { throw "Missing from package: $need" }
+          }
+          Write-Host "PASS: package has all required files"
+
+      - name: Verify Windows installation
+        shell: pwsh
+        run: tools/windows/test-package.ps1 -Archive dist/rustudio-windows-x64-lowspec.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustudio-windows-x64-lowspec
+          path: dist/rustudio-windows-x64-lowspec.zip
+          retention-days: 14

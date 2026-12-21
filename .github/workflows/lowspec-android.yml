@@ -1,0 +1,103 @@
+name: Android APK (low-spec)
+
+# Manual trigger only: Actions > "Android APK (low-spec)" > Run workflow.
+# Same build as android.yml (tools/android/build-apk.sh), with the low-spec
+# profile compiled in (RUSTUDIO_LOWSPEC_BUILD=1, see docs/LOWSPEC.md).
+# Target device: Infinix Smart 10 Plus (Unisoc T7250, 64-bit ARM, Android 15).
+on:
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: Target ABI (arm64-v8a for 64-bit phones such as the Infinix Smart 10 Plus, armeabi-v7a only if the phone runs a 32-bit system)
+        required: false
+        default: arm64-v8a
+        type: choice
+        options:
+          - arm64-v8a
+          - armeabi-v7a
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUSTUDIO_LOWSPEC_BUILD: "1"
+
+jobs:
+  android-lowspec:
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.abi == 'armeabi-v7a' && 'armv7-linux-androideabi' || 'aarch64-linux-android' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lowspec-${{ inputs.abi }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android NDK 27 and SDK 35
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018"
+
+      # Optional: keep one signing key so a new APK installs over the old one.
+      # Add the repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASS,
+      # ANDROID_KEY_ALIAS and ANDROID_KEY_PASS. Without them a throwaway debug
+      # key is made for each run (uninstall the old app before installing).
+      - name: Restore signing key (optional)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KS_ALIAS" ] && [ -n "$KS_KEY_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASS=$KS_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$KS_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASS=$KS_KEY_PASS" >> "$GITHUB_ENV"
+            echo "Using the repository signing key."
+          else
+            echo "No signing secrets set: using a debug key for this run."
+          fi
+
+      # Always higher than the last build so Android accepts it as an update
+      # (workflow expressions cannot add numbers, so the shell does it).
+      - name: Set versionCode
+        run: echo "ANDROID_VERSION_CODE=$((1103000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: Build Android APK
+        run: |
+          chmod +x tools/android/build-apk.sh
+          case "${{ inputs.abi }}" in
+            armeabi-v7a) tools/android/build-apk.sh --arm32 ;;
+            *)           tools/android/build-apk.sh --arm64 ;;
+          esac
+
+      - name: Verify APK contents
+        run: |
+          APK=$(ls target/android/rustudio-*-${{ inputs.abi }}.apk | head -n 1)
+          test -f "$APK"
+          unzip -l "$APK" | grep -q 'classes.dex'
+          unzip -l "$APK" | grep -q 'assets/resources/api-dump.json'
+          unzip -l "$APK" | grep -q "lib/${{ inputs.abi }}/librustudio_android.so"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustudio-lowspec-android-${{ inputs.abi }}
+          path: target/android/rustudio-*-${{ inputs.abi }}.apk
+          retention-days: 14
